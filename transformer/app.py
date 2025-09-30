@@ -10,7 +10,21 @@ from sentence_transformers import SentenceTransformer, util
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-NLP_GLOBAL = spacy.load("en_core_web_sm")
+try:
+    NLP_GLOBAL = spacy.load("en_core_web_sm")
+except Exception:
+    # If the full model isn't available (offline or not downloaded), fall back to a blank English
+    # pipeline and add a sentencizer so `doc.sents` works. This avoids failing at import time and
+    # lets the CLI run in constrained environments.
+    warnings.warn("spaCy model 'en_core_web_sm' not found; falling back to blank 'en' pipeline.")
+    NLP_GLOBAL = spacy.blank("en")
+    # Add sentencizer if not present so sentence segmentation is available
+    if "sentencizer" not in NLP_GLOBAL.pipe_names:
+        try:
+            NLP_GLOBAL.add_pipe("sentencizer")
+        except Exception:
+            # Older spaCy versions may require different pipe names; ignore if adding fails
+            pass
 
 def download_nltk_resources():
     """
@@ -52,9 +66,10 @@ class AcademicTextHumanizer:
     ):
         if seed is not None:
             random.seed(seed)
-
-        self.nlp = spacy.load("en_core_web_sm")
-        self.model = SentenceTransformer(model_name)
+        # Reuse the module-level NLP instance (either the full model or the blank fallback)
+        self.nlp = NLP_GLOBAL
+        self.model_name = model_name
+        self.model = None  # Load lazily
 
         # Transformation probabilities
         self.p_passive = p_passive
@@ -63,7 +78,7 @@ class AcademicTextHumanizer:
 
         # Common academic transitions
         self.academic_transitions = [
-            "Moreover,", "Additionally,", "Furthermore,", "Hence,", 
+            "Moreover,", "Additionally,", "Furthermore,", "Hence,",
             "Therefore,", "Consequently,", "Nonetheless,", "Nevertheless,"
         ]
 
@@ -180,6 +195,12 @@ class AcademicTextHumanizer:
     def _select_closest_synonym(self, original_word, synonyms):
         if not synonyms:
             return None
+        if self.model is None:
+            try:
+                self.model = SentenceTransformer(self.model_name)
+            except Exception as e:
+                print(f"Warning: Could not load sentence transformer model: {e}")
+                return None
         original_emb = self.model.encode(original_word, convert_to_tensor=True)
         synonym_embs = self.model.encode(synonyms, convert_to_tensor=True)
         cos_scores = util.cos_sim(original_emb, synonym_embs)[0]
