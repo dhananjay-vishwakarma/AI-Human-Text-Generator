@@ -5,25 +5,36 @@ from nltk.tokenize import word_tokenize
 
 
 def choose_file_interactive(directory: str):
-    """List .txt files in directory and prompt the user to pick one."""
-    txt_files = [f for f in os.listdir(directory) if f.lower().endswith('.txt')]
-    if not txt_files:
-        print("No .txt files found in the current directory.")
-        return None
+    """Prompt the user to enter the full absolute path to a .txt file.
 
-    print("Select a file to process:")
-    for i, fname in enumerate(txt_files, start=1):
-        print(f"  {i}) {fname}")
-
+    This replaces the previous behavior of listing files in the current
+    directory. The function validates that the path exists, is absolute and
+    ends with .txt. The user can enter 'q' to quit.
+    """
+    print("No --file or --text provided.")
+    print("Please enter the full absolute path to a .txt file, or 'q' to quit.")
     while True:
-        choice = input(f"Enter number (1-{len(txt_files)}) or 'q' to quit: ")
-        if choice.lower() == 'q':
+        user_input = input("Full path: ").strip()
+        if user_input.lower() == 'q':
             return None
-        if choice.isdigit():
-            idx = int(choice)
-            if 1 <= idx <= len(txt_files):
-                return os.path.join(directory, txt_files[idx - 1])
-        print("Invalid choice, try again.")
+        if not user_input:
+            print("Please enter a path or 'q' to quit.")
+            continue
+
+        # Expand user (~) and environment variables
+        path = os.path.expanduser(os.path.expandvars(user_input))
+
+        if not os.path.isabs(path):
+            print("Please provide an absolute path.")
+            continue
+        if not os.path.isfile(path):
+            print(f"File not found: {path}")
+            continue
+        if not path.lower().endswith('.txt'):
+            print("Please provide a .txt file.")
+            continue
+
+        return path
 
 
 def process_text(text: str, use_passive: bool, use_synonyms: bool) -> str:
